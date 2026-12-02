@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Werkzeug</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{color-scheme:light dark}
+body{margin:0;padding:20px;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f6f7f9;color:#191919}
+@media (prefers-color-scheme:dark){body{background:#111315;color:#efefef}input,button{background:#191919;color:#efefef;border-color:#2c2f33}}
+.box{max-width:520px;margin:0 auto}
+h1{font-size:20px}
+label{display:block;margin-top:14px;font-weight:600}
+input{width:100%;box-sizing:border-box;font:inherit;padding:9px;border:1px solid #c9ced6;border-radius:8px;margin-top:4px}
+button{margin-top:18px;font:inherit;font-weight:600;padding:11px 16px;border:0;border-radius:8px;background:#1f3a5f;color:#fff}
+button:disabled{opacity:.5}
+#out{margin-top:16px;font-size:14px;white-space:pre-wrap}
+.err{color:#c0392b}.ok{color:#15803d}
+small{opacity:.7}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>Verschlüsseln</h1>
+  <p><small>Alles passiert in diesem Browser. Es wird nichts hochgeladen.</small></p>
+  <label for="h">1. Dashboard-Seite (dashboard.html)</label>
+  <input id="h" type="file" accept=".html,text/html">
+  <label for="d">2. Daten (daten.json)</label>
+  <input id="d" type="file" accept=".json,application/json">
+  <label for="p1">3. Passphrase</label>
+  <input id="p1" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label for="p2">Passphrase wiederholen</label>
+  <input id="p2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="go">app.enc erzeugen</button>
+  <div id="out"></div>
+</div>
+<script src="crypto.js"></script>
+<script>
+(function () {
+  'use strict';
+  var C = window.AppCrypto, $ = function (i) { return document.getElementById(i); };
+  function out(t, cls) { var o = $('out'); o.textContent = t; o.className = cls || ''; }
+  function read(f) {
+    return new Promise(function (res, rej) {
+      var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; r.readAsText(f, 'utf-8');
+    });
+  }
+  $('go').onclick = async function () {
+    try {
+      var hf = $('h').files[0], df = $('d').files[0], p1 = $('p1').value, p2 = $('p2').value;
+      if (!hf || !df) return out('Bitte beide Dateien wählen.', 'err');
+      if (p1.length < 12) return out('Passphrase zu kurz.', 'err');
+      if (p1 !== p2) return out('Die beiden Passphrasen sind nicht gleich.', 'err');
+      $('go').disabled = true; out('Verschlüssele (dauert einige Sekunden) …');
+      var html = await read(hf), daten = JSON.parse(await read(df));
+      if (html.indexOf('<head>') < 0 || html.indexOf('daten/daten.json') < 0) throw new Error('Das ist nicht die Dashboard-Seite.');
+      if (!daten.meta || !daten.monate) throw new Error('Das ist nicht die Datendatei.');
+      var key = await C.deriveKey(p1);
+      var text = await C.encrypt(key, { html: html, daten: daten });
+      var back = await C.decrypt(key, text); // Gegenprobe
+      if (back.html !== html || JSON.stringify(back.daten) !== JSON.stringify(daten)) throw new Error('Gegenprobe fehlgeschlagen.');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      a.download = 'app.enc'; document.body.appendChild(a); a.click(); a.remove();
+      out('Fertig. app.enc wurde heruntergeladen.\nStand der Daten: ' + daten.meta.stand + ', ' + daten.monate.length + ' Monate. Gegenprobe ok.', 'ok');
+    } catch (e) { out('Fehler: ' + e.message, 'err'); }
+    $('go').disabled = false;
+  };
+})();
+</script>
+</body>
+</html>

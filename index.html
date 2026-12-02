@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energie</title>
+<meta name="theme-color" content="#1f3a5f">
+<meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f6f7f9;color:#191919}
+@media (prefers-color-scheme:dark){body{background:#111315;color:#efefef}input,button{background:#191919;color:#efefef;border-color:#2c2f33}}
+.box{width:min(92vw,360px)}
+h1{font-size:20px;margin:0 0 14px}
+input[type=password],input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:11px;border:1px solid #c9ced6;border-radius:8px}
+button{width:100%;margin-top:12px;font:inherit;font-weight:600;padding:11px;border:0;border-radius:8px;background:#1f3a5f;color:#fff}
+label{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}
+#msg{margin-top:12px;min-height:1.4em;font-size:14px;color:#c0392b}
+#msg.info{color:inherit;opacity:.7}
+</style>
+</head>
+<body>
+<div class="box" id="box">
+  <h1>Energie</h1>
+  <form id="f" autocomplete="off">
+    <input id="p" type="password" placeholder="Passphrase" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="current-password" required>
+    <label><input id="r" type="checkbox" checked> Auf diesem Gerät merken</label>
+    <button id="go" type="submit">Öffnen</button>
+  </form>
+  <div id="msg" class="info">Lade …</div>
+</div>
+<script src="crypto.js"></script>
+<script>
+(function () {
+  'use strict';
+  var C = window.AppCrypto, $ = function (i) { return document.getElementById(i); };
+  var text = null;
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+
+  function msg(t, info) { var m = $('msg'); m.textContent = t; m.className = info ? 'info' : ''; }
+
+  function run(b) {
+    var orig = window.fetch.bind(window);
+    window.fetch = function (u, o) {
+      if (String(u).indexOf('daten/daten.json') >= 0)
+        return Promise.resolve(new Response(JSON.stringify(b.daten), { headers: { 'Content-Type': 'application/json' } }));
+      return orig(u, o);
+    };
+    var inj = '<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">' +
+      '<meta name="theme-color" content="#1f3a5f"><meta name="apple-mobile-web-app-capable" content="yes">' +
+      '<meta name="robots" content="noindex,nofollow">';
+    var lock = '<button id="__lock" title="Auf diesem Gerät sperren" style="position:fixed;right:10px;bottom:10px;z-index:9999;' +
+      'width:38px;height:38px;border-radius:19px;border:1px solid #8886;background:#fff8;font-size:18px;padding:0;opacity:.6">&#128274;</button>' +
+      '<script>document.getElementById("__lock").onclick=function(){AppCrypto.clearKey().then(function(){location.reload();});};<\/script>';
+    var html = b.html.replace('<head>', '<head>' + inj).replace('</body>', lock + '</body>');
+    document.open(); document.write(html); document.close();
+  }
+
+  async function start() {
+    try {
+      var r = await fetch('app.enc');
+      if (!r.ok) throw new Error(r.status);
+      text = await r.text();
+    } catch (e) {
+      msg('Daten konnten nicht geladen werden (offline und noch nie geöffnet?).');
+      return;
+    }
+    var stored = await C.loadKey();
+    if (stored) {
+      try { run(await C.decrypt(stored, text)); return; } catch (e) { await C.clearKey(); }
+    }
+    msg('', true);
+    $('p').focus();
+  }
+
+  $('f').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    if (!text) return;
+    $('go').disabled = true; msg('Prüfe …', true);
+    try {
+      var key = await C.deriveKey($('p').value);
+      var b = await C.decrypt(key, text);
+      if ($('r').checked) { try { await C.saveKey(key); } catch (e) {} }
+      run(b);
+    } catch (e) {
+      msg('Passphrase falsch oder Datei beschädigt.');
+      $('go').disabled = false;
+    }
+  });
+
+  start();
+})();
+</script>
+</body>
+</html>
